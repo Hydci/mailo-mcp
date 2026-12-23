@@ -170,7 +170,7 @@ async def main():
         await service.activate(json.loads(service.settings.read_text()))
     ingress = Starlette(routes=[Route("/", service.admin, methods=["GET", "POST"])])
     def server(app, port):
-        return uvicorn.Server(uvicorn.Config(app, host="0.0.0.0", port=port, proxy_headers=False,
+        return uvicorn.Server(uvicorn.Config(app, host="0.0.0.0", port=port, interface="asgi3", proxy_headers=False,
             access_log=False, lifespan="off", ws="none", log_level="warning", limit_concurrency=40))
     internal, external = server(ingress, 8099), server(service.public, 8787)
     tasks = [asyncio.create_task(s.serve()) for s in (internal, external)]
