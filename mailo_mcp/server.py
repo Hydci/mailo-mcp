@@ -156,7 +156,8 @@ class Service:
 
         async def secure(message):
             if message["type"] == "http.response.start":
-                message["headers"].extend([(b"referrer-policy", b"no-referrer"),
+                policy = b"same-origin" if req.url.path == PATH + "/confirm" and req.method == "GET" else b"no-referrer"
+                message["headers"].extend([(b"referrer-policy", policy),
                     (b"x-content-type-options", b"nosniff"), (b"cache-control", b"no-store")])
             await send(message)
         await app(scope, replay, secure)
