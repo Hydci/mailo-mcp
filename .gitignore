@@ -1,0 +1,8 @@
+__pycache__/
+*.pyc
+.venv/
+.env
+/data/
+account.json
+oauth.json
+options.json

@@ -1,0 +1,32 @@
+name: Vérification
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Charger le commit exact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/tarball/$GITHUB_SHA" | tar -xz --strip-components=1
+      - name: Construire le module
+        run: docker build -t mailo-mcp:test mailo_mcp
+      - name: Tester sans accès à Internet
+        run: docker run --rm --network none -v "$PWD/tests:/tests:ro" -e PYTHONPATH=/app mailo-mcp:test python -m unittest discover -s /tests -v
+      - name: Vérifier le lancement sans compte
+        run: |
+          set -eu
+          docker run -d --name smoke --network none mailo-mcp:test
+          for i in {1..20}; do
+            if docker exec smoke python -c "import http.client as h; c=h.HTTPConnection('127.0.0.1',8787); c.request('GET','/mailoconnect'); assert c.getresponse().status==503; c=h.HTTPConnection('127.0.0.1',8099); c.request('GET','/'); assert c.getresponse().status==403"; then exit 0; fi
+            sleep 1
+          done
+          docker logs smoke
+          exit 1

@@ -1,0 +1,20 @@
+name: Mailo MCP
+version: "0.1.0"
+slug: mailo_mcp
+description: Reliez votre boîte Mailo à ChatGPT depuis Home Assistant.
+url: https://github.com/Hydci/mailo-mcp
+arch:
+  - amd64
+  - aarch64
+startup: application
+boot: auto
+init: false
+ingress: true
+ingress_port: 8099
+panel_icon: mdi:email-outline
+ports:
+  8787/tcp: null
+ports_description:
+  8787/tcp: "MCP et OAuth uniquement, pour un proxy hors du réseau interne des applications"
+options: {}
+schema: {}
