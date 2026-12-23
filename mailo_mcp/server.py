@@ -138,8 +138,11 @@ class Service:
         if not app:
             return await PlainTextResponse("Non configuré", 503)(scope, receive, send)
         site = self.cfg["origin"]
-        if req.headers.get("host") != urlsplit(site).netloc or req.headers.get("origin") not in (None, site, "https://chatgpt.com"):
-            return await PlainTextResponse("Forbidden", 403)(scope, receive, send)
+        if req.headers.get("host") != urlsplit(site).netloc:
+            return await PlainTextResponse("Forbidden: Host mismatch", 403)(scope, receive, send)
+        if req.headers.get("origin") not in (None, site, "https://chatgpt.com"):
+            reason = "null" if req.headers.get("origin") == "null" else "unexpected origin"
+            return await PlainTextResponse("Forbidden: Origin mismatch (" + reason + ")", 403)(scope, receive, send)
         limit = 512000 if req.url.path == PATH else 16384
         body = bytearray()
         async for part in req.stream():
