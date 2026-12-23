@@ -4,15 +4,12 @@ Reliez une boîte Mailo à ChatGPT depuis Home Assistant OS. Cherchez et lisez v
 
 Projet communautaire indépendant de Mailo et d’OpenAI. Version d’essai, une boîte par installation.
 
-## Installation
+## Installation sur Home Assistant OS
 
-[![Ajouter le dépôt dans Home Assistant](https://my.home-assistant.io/badges/supervisor_add_addon_repository.svg)](https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2FHydci%2Fmailo-mcp)
+1. [Ajouter le dépôt des applications](https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2FHydci%2Fmailo-mcp). Installez puis démarrez **Mailo MCP**. Dans son interface, saisissez les accès Mailo et vérifiez l’adresse publique HTTPS. Cliquez sur **Tester et enregistrer**. Si vous avez déjà configuré cette application, passez à l’étape 2.
+2. [Ajouter l’intégration via HACS ou le Marketplace](https://my.home-assistant.io/redirect/hacs_repository/?owner=Hydci&repository=mailo-mcp&category=integration). Téléchargez-la, redémarrez Home Assistant puis choisissez **Paramètres → Appareils et services → Ajouter une intégration → Mailo MCP**. Validez. Cette intégration utilise le nom interne de l’application installée depuis ce dépôt officiel. Elle publie uniquement les chemins MCP et OAuth via Home Assistant, sans recopier le mot de passe.
+3. Dans l’application, cliquez sur **Copier le lien**. Dans ChatGPT, ajoutez ce serveur MCP avec OAuth. Générez un code dans le module et saisissez-le sur votre propre page d’autorisation, jamais dans le chat.
 
-1. Ajoutez le dépôt avec le bouton. Dans la boutique des applications de Home Assistant, installez **Mailo MCP**, démarrez-le et ouvrez son interface.
-2. Saisissez les accès Mailo et vérifiez l’adresse HTTPS proposée. Cliquez sur **Tester et enregistrer**.
-3. Configurez une fois le [routage sur votre domaine existant](mailo_mcp/DOCS.md). Cette étape nécessite un proxy qui sait répartir les requêtes selon leur chemin.
-4. Cliquez sur **Copier le lien** et collez-le dans votre connecteur personnalisé ChatGPT avec OAuth. Pour autoriser la connexion, générez un code dans le module et saisissez-le sur votre page d’autorisation.
-
-Le module utilise le chemin `/mailoconnect`. Aucun sous-domaine supplémentaire. Laissez la lecture seule activée pour le premier essai. Les mises à jour passent par la boutique des applications Home Assistant.
+L’adresse HTTPS de Home Assistant doit déjà être accessible depuis Internet sans écran de connexion supplémentaire du proxy. Le port 8787 reste interne. Ne publiez pas le port 8099. Si vous utilisez déjà un routage direct vers le module, ne cumulez pas les deux méthodes.
 
 [Configuration, confidentialité et limites](mailo_mcp/DOCS.md)

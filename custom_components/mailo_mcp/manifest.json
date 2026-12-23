@@ -1,0 +1,13 @@
+{
+  "domain": "mailo_mcp",
+  "name": "Mailo MCP",
+  "version": "0.1.1",
+  "codeowners": ["@Hydci"],
+  "config_flow": true,
+  "dependencies": ["http"],
+  "documentation": "https://github.com/Hydci/mailo-mcp#readme",
+  "issue_tracker": "https://github.com/Hydci/mailo-mcp/issues",
+  "iot_class": "local_push",
+  "single_config_entry": true,
+  "integration_type": "service"
+}

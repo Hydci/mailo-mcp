@@ -4,7 +4,7 @@ on:
     branches: [main]
   pull_request:
 permissions:
-  contents: read
+  contents: write
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -30,3 +30,17 @@ jobs:
           done
           docker logs smoke
           exit 1
+      - name: Tester le relais HTTP Home Assistant
+        run: |
+          python3 -m venv /tmp/bridge
+          /tmp/bridge/bin/pip install 'aiohttp>=3.12,<4'
+          /tmp/bridge/bin/python -m unittest discover -s checks -v
+      - name: Publier l’intégration vérifiée
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          version=$(python3 -c "import json; print(json.load(open('custom_components/mailo_mcp/manifest.json'))['version'])")
+          if gh release view "$version" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then exit 0; fi
+          gh api --method POST "repos/$GITHUB_REPOSITORY/releases" -f tag_name="$version" -f target_commitish="$GITHUB_SHA" -f name="Mailo MCP – Accès Home Assistant $version" -F generate_release_notes=true --jq .html_url

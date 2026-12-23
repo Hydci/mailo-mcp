@@ -1,0 +1,1 @@
+{"config":{"step":{"user":{"title":"Enable Mailo MCP","description":"Publish /mailoconnect and OAuth discovery paths through Home Assistant. Install and start the Mailo MCP app first. OAuth is handled by the app. Its settings page stays private."}},"abort":{"already_configured":"Mailo MCP is already active."}}}

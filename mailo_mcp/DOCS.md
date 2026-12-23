@@ -6,17 +6,7 @@ Un compte Mailo avec IMAP et SMTP activés est nécessaire. Le module teste les 
 
 Ouvrez l’interface via votre adresse HTTPS habituelle. Si vous êtes en local ou sur un autre domaine, corrigez l’adresse proposée avant d’enregistrer. L’adresse doit être une origine HTTPS sans chemin. Le module ne modifie aucun DNS, proxy ou pare-feu.
 
-Dans **Routage à configurer une fois**, copiez la cible interne affichée. Pour un proxy sur le même réseau d’applications, utilisez ce nom de service sur le port 8787. Ne publiez jamais le port 8099, réservé à l’interface Home Assistant. Pour un proxy externe, le port 8787 peut être associé à un port local limité au proxy par votre pare-feu. Ne redirigez pas directement le port depuis Internet.
-
-Sur votre nom d’hôte existant, ajoutez ces règles avant la règle générale Home Assistant. Conservez les chemins, requêtes, méthodes, Host, Authorization et en-têtes MCP. Ne mettez pas de page de connexion intermédiaire ni de cache sur ces routes. Le module réalise lui-même l’autorisation. Ne changez pas la protection des autres chemins.
-
-Exemple pour la section ingress d’un tunnel cloudflared géré par fichier. Remplacez le domaine et la cible par les vôtres. Conservez les règles existantes après celle-ci. Cet extrait ne se colle pas dans configuration.yaml de Home Assistant. Si votre application de tunnel ne propose pas de règles par chemin, un proxy compatible est nécessaire.
-
-```yaml
-- hostname: ha.exemple.fr
-  path: '^/(mailoconnect(/.*)?|[.]well-known/oauth-(protected-resource|authorization-server)/mailoconnect)$'
-  service: http://nom-interne-du-module:8787
-```
+Installez et activez l’intégration complémentaire [Mailo MCP](https://my.home-assistant.io/redirect/hacs_repository/?owner=Hydci&repository=mailo-mcp&category=integration) comme indiqué dans le README. Les instructions de routage manuel de l’interface 0.1.0 ne sont alors plus nécessaires. L’intégration utilise le réseau interne de Home Assistant OS et le nom de service de l’application officielle de ce dépôt. Aucun accès au port d’administration n’est transmis.
 
 Ouvrez dans un navigateur externe les deux adresses suivantes sur votre domaine. Elles doivent retourner du JSON et nommer le même serveur. Un accès sans jeton à /mailoconnect doit retourner HTTP 401.
 
@@ -35,4 +25,4 @@ Copiez l’URL depuis le module. Sur ChatGPT, choisissez une connexion MCP perso
 - Les réponses utilisent l’UID du message et son dossier. Envoi texte à un seul destinataire, sans copie automatique dans les messages envoyés. Avant toute nouvelle tentative d’envoi, vérifiez le résultat du précédent. Déplacement si le serveur accepte IMAP MOVE. Aucune suppression définitive.
 - Lecture limitée aux messages de 8 Mo maximum, avec 30 000 caractères et noms des pièces jointes. Le téléchargement de pièces jointes et les calendriers ne sont pas inclus dans cette version.
 
-Pour revenir en arrière, révoquez les accès, arrêtez le module et retirez seulement ses règles de proxy.
+Pour revenir en arrière, révoquez les accès, arrêtez le module et désactivez l’intégration Mailo MCP.
