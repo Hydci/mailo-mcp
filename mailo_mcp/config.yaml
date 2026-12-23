@@ -1,5 +1,5 @@
 name: Mailo MCP
-version: "0.1.2"
+version: "0.1.3"
 slug: mailo_mcp
 description: Reliez votre boîte Mailo à ChatGPT depuis Home Assistant.
 url: https://github.com/Hydci/mailo-mcp
