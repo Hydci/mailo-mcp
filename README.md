@@ -1,6 +1,6 @@
 # Mailo MCP
 
-Reliez une boîte Mailo à ChatGPT avec une seule intégration Home Assistant, sans dépendre d'un connecteur tiers.
+Reliez une boîte Mailo à ChatGPT avec une seule intégration Home Assistant.
 
 ## ✨ Fonctionnalités validées
 
@@ -20,9 +20,5 @@ Les étoiles peuvent aussi être retirées indépendamment de l'état lu/non lu.
 3. Dans **Mailo MCP → Configurer → Générer un code**, copier le lien se terminant par `/mailoconnect` dans le connecteur ChatGPT et choisir OAuth. Saisir le code uniquement sur la page d’autorisation de votre domaine. Il est valable 5 minutes.
 
 Home Assistant doit déjà être accessible en HTTPS depuis Internet. L’intégration utilise la même adresse et le même port. Les identifiants sont enregistrés dans Home Assistant. Protégez ses sauvegardes. Pour déconnecter les clients, utiliser **Configurer → Révoquer les accès**.
-
-## Mise à jour depuis le module 0.1.3
-
-Mettre à jour l’intégration existante, redémarrer puis ouvrir **Mailo MCP → Configurer**. L’ancien relais reste actif jusqu’à la validation des identifiants dans l’intégration. Reconnecter ChatGPT avec un nouveau code. Après un test de lecture réussi, arrêter puis désinstaller l’ancien module. Aucune application supplémentaire à installer.
 
 Projet communautaire indépendant de Mailo et d’OpenAI.
