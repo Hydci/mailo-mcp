@@ -1,1 +1,61 @@
-{"config":{"step":{"user":{"title":"Enable Mailo MCP","description":"Publish /mailoconnect and OAuth discovery paths through Home Assistant. Install and start the Mailo MCP app first. OAuth is handled by the app. Its settings page stays private."}},"abort":{"already_configured":"Mailo MCP is already active."}}}
+{
+  "title": "Mailo MCP",
+  "config": {
+    "step": {
+      "user": {
+        "title": "Mailo MCP",
+        "description": "Enter the public HTTPS address of Home Assistant without a path. Saving replaces previous access and requires reconnecting ChatGPT.",
+        "data": {
+          "email": "Email Mailo",
+          "password": "Mailo password",
+          "origin": "Public HTTPS address",
+          "write": "Allow sending, marking and moving mail"
+        }
+      }
+    },
+    "error": {
+      "invalid": "Check the fields and HTTPS address.",
+      "cannot_connect": "Could not connect to Mailo. Check IMAP and SMTP access."
+    },
+    "abort": {
+      "already_configured": "Already configured."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Mailo MCP",
+        "menu_options": {
+          "pair": "Generate a code",
+          "account": "Account settings",
+          "revoke": "Revoke access"
+        }
+      },
+      "account": {
+        "title": "Mailo MCP",
+        "description": "Enter the public HTTPS address of Home Assistant without a path. Saving replaces previous access and requires reconnecting ChatGPT.",
+        "data": {
+          "email": "Email Mailo",
+          "password": "Mailo password",
+          "origin": "Public HTTPS address",
+          "write": "Allow sending, marking and moving mail"
+        }
+      },
+      "pair": {
+        "title": "Generate a code",
+        "description": "MCP URL for ChatGPT (OAuth)\n\n`{url}`\n\nSingle-use code valid for 5 minutes. Enter only on your Mailo MCP authorization page.\n\n`{pin}`"
+      },
+      "revoke": {
+        "title": "Revoke access",
+        "description": "Confirm to disconnect all Mailo MCP clients."
+      }
+    },
+    "error": {
+      "invalid": "Check the fields and HTTPS address.",
+      "cannot_connect": "Could not connect to Mailo. Check IMAP and SMTP access."
+    },
+    "abort": {
+      "unavailable": "Integration unavailable."
+    }
+  }
+}

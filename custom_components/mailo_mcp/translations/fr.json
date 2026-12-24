@@ -1,1 +1,61 @@
-{"config":{"step":{"user":{"title":"Activer Mailo MCP","description":"Expose les chemins /mailoconnect et de découverte OAuth sur l’adresse de Home Assistant. L’application Mailo MCP doit être installée et démarrée. Elle contrôle l’accès aux messages par OAuth. Son interface de configuration reste privée."}},"abort":{"already_configured":"Mailo MCP est déjà activé."}}}
+{
+  "title": "Mailo MCP",
+  "config": {
+    "step": {
+      "user": {
+        "title": "Mailo MCP",
+        "description": "Indiquez le domaine HTTPS de Home Assistant sans chemin. Enregistrer remplace les accès précédents et nécessite une nouvelle connexion dans ChatGPT.",
+        "data": {
+          "email": "Email Mailo",
+          "password": "Mot de passe Mailo",
+          "origin": "Adresse HTTPS publique",
+          "write": "Autoriser l’envoi, le marquage et le déplacement"
+        }
+      }
+    },
+    "error": {
+      "invalid": "Vérifiez les champs et l’adresse HTTPS.",
+      "cannot_connect": "Connexion Mailo impossible. Vérifiez vos accès IMAP et SMTP."
+    },
+    "abort": {
+      "already_configured": "Déjà configuré."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Mailo MCP",
+        "menu_options": {
+          "pair": "Générer un code",
+          "account": "Configurer le compte",
+          "revoke": "Révoquer les accès"
+        }
+      },
+      "account": {
+        "title": "Mailo MCP",
+        "description": "Indiquez le domaine HTTPS de Home Assistant sans chemin. Enregistrer remplace les accès précédents et nécessite une nouvelle connexion dans ChatGPT.",
+        "data": {
+          "email": "Email Mailo",
+          "password": "Mot de passe Mailo",
+          "origin": "Adresse HTTPS publique",
+          "write": "Autoriser l’envoi, le marquage et le déplacement"
+        }
+      },
+      "pair": {
+        "title": "Générer un code",
+        "description": "Lien MCP à copier dans ChatGPT (OAuth)\n\n`{url}`\n\nCode à usage unique, valable 5 minutes. Saisissez-le uniquement sur votre page d’autorisation Mailo MCP.\n\n`{pin}`"
+      },
+      "revoke": {
+        "title": "Révoquer les accès",
+        "description": "Valider déconnecte tous les clients Mailo MCP."
+      }
+    },
+    "error": {
+      "invalid": "Vérifiez les champs et l’adresse HTTPS.",
+      "cannot_connect": "Connexion Mailo impossible. Vérifiez vos accès IMAP et SMTP."
+    },
+    "abort": {
+      "unavailable": "Intégration indisponible."
+    }
+  }
+}
