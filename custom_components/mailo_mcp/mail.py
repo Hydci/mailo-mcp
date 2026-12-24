@@ -34,6 +34,10 @@ def quoted(s):
     return '"' + s.replace('\\', '\\\\').replace('"', '\\"') + '"'
 
 
+class MoveUnsupported(ValueError):
+    """Server does not advertise safe native message moves."""
+
+
 def check(response):
     status, data = response
     if status != "OK":
@@ -97,6 +101,8 @@ def register(cfg):
                     raise ValueError("Serveur occupé, réessayez plus tard.")
                 try:
                     return fn(*args, **kwargs)
+                except MoveUnsupported:
+                    raise
                 except Exception:
                     raise ValueError("Opération Mailo non confirmée. Vérifiez le dossier, l’UID et la connexion avant de réessayer.") from None
                 finally:
@@ -174,8 +180,15 @@ def register(cfg):
     def mail_move(uid: int, destination: str, folder: str = "INBOX") -> dict:
         """Déplacer vers un dossier existant après confirmation. Nécessite IMAP MOVE."""
         with inbox(cfg, folder, True) as c:
-            if b"MOVE" not in c.capabilities:
-                raise ValueError()
+            # CAPABILITY returns bytes, unlike imaplib.capabilities (str).
+            # Refresh after login: some servers advertise extensions only then.
+            capabilities = {
+                token.decode("ascii").upper()
+                for line in check(c.capability()) if isinstance(line, bytes)
+                for token in line.split()
+            }
+            if not capabilities.intersection({"MOVE", "IMAP4REV2"}):
+                raise MoveUnsupported("Le serveur Mailo ne propose pas IMAP MOVE ; aucun message déplacé.")
             fetch(c, uid)
             check(c.uid("move", uid_str(uid), quoted(destination)))
         return {"ok": True}
