@@ -72,7 +72,15 @@ class BrowserOAuthTest(unittest.IsolatedAsyncioTestCase):
                         await page.wait_for_load_state("domcontentloaded")
                         self.assertEqual(origins, [site])
                         self.assertTrue(page.url.startswith(URI+"?"))
-                        self.assertEqual(parse_qs(urlsplit(page.url).query)["iss"], site+MCP)
+                        result = parse_qs(urlsplit(page.url).query)
+                        self.assertEqual(result["iss"], [site+MCP])
+                        self.assertEqual(result["state"], ["test"])
+                        async with ClientSession(connector=TCPConnector(ssl=False)) as session:
+                            exchange = await session.post(site+MCP+"/token", data=dict(
+                                grant_type="authorization_code", client_id=cid, redirect_uri=URI,
+                                code=result["code"][0], code_verifier="a"*50))
+                            self.assertEqual(exchange.status, 200)
+                            self.assertEqual((await exchange.json())["token_type"], "Bearer")
                     finally:
                         await browser.close()
             finally:
