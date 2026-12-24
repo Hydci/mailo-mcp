@@ -3,6 +3,7 @@ import asyncio
 import base64
 import hashlib
 import json
+import logging
 import re
 import secrets
 import time
@@ -17,6 +18,7 @@ ISSUER = "/.well-known/oauth-authorization-server" + MCP
 CALLBACK = re.compile(r"https://chatgpt\.com/(?:connector_platform_oauth_redirect|connector/oauth/[a-zA-Z0-9_-]+)")
 METHODS = ["client_secret_post", "client_secret_basic", "none"]
 key = secrets.token_urlsafe
+_LOGGER = logging.getLogger(__name__)
 
 
 def origin(raw):
@@ -106,8 +108,13 @@ class Endpoint:
                 return fail(status=503)
             try:
                 result = await self.oauth(request, body)
-            except (ValueError, KeyError, TypeError, RecursionError):
-                return fail()
+            except (ValueError, KeyError, TypeError, RecursionError) as exc:
+                # Do not log request URLs, headers, form contents or credentials.
+                _LOGGER.warning("OAuth %s %s: invalid request (%s)",
+                                request.method, path, type(exc).__name__)
+                result = fail()
+            if result.status >= 400 and path in (MCP + "/confirm", MCP + "/token"):
+                _LOGGER.warning("OAuth %s %s: HTTP %s", request.method, path, result.status)
             result.headers.update({"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff",
                                    "Referrer-Policy": "same-origin" if path == MCP + "/confirm" and request.method == "GET" else "no-referrer"})
             return result
@@ -171,7 +178,17 @@ class Endpoint:
             self.pending[nonce] = dict(exp=now+600, params=values)
             return web.Response(status=303, headers={"Location": self.url + "/confirm?id=" + nonce})
         if path == MCP + "/confirm":
-            item = self.pending.get(q["id"])
+            # A POST form carries its own nonce. Some browsers or reverse
+            # proxies strip the query from the form submission URL.
+            nonce = q.get("id")
+            if req.method == "POST":
+                submitted = form.get("id")
+                if nonce and submitted and nonce != submitted:
+                    return web.Response(status=400, text="Demande incohérente. Recommencez depuis ChatGPT.")
+                nonce = submitted or nonce
+            if not nonce:
+                return web.Response(status=400, text="Identifiant de connexion manquant. Recommencez depuis ChatGPT.")
+            item = self.pending.get(nonce)
             if not item:
                 return web.Response(status=400, text="Demande expirée. Recommencez depuis ChatGPT.")
             if req.method == "GET":
@@ -182,14 +199,19 @@ class Endpoint:
                 <h1>Connecter ChatGPT</h1><p>{rights}</p>
                 <p>Continuez uniquement si vous avez lancé cette connexion. Dans Home Assistant, ouvrez
                 Appareils et services → Mailo MCP → Configurer → Générer un code. Gardez ce code secret.</p>
-                <form method="post"><label>Code temporaire<br><input type="password" name="pin"
+                <form method="post" action="{MCP}/confirm">
+                <input type="hidden" name="id" value="{nonce}">
+                <label>Code temporaire<br><input type="password" name="pin"
                 autocomplete="off" required></label> <button>Autoriser ChatGPT</button></form></main></html>""",
                 headers={"Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; form-action 'self' https://chatgpt.com"})
-            if (req.headers.get("Origin") != self.site or not self.pin or self.pin[1] <= now
-                    or not secrets.compare_digest(self.pin[0], digest(form.get("pin", "").strip()))):
-                return web.Response(status=403, text="Code incorrect ou expiré, ou origine incorrecte.")
+            if req.headers.get("Origin") != self.site:
+                return web.Response(status=403, text="Origine de connexion incorrecte. Ouvrez la page d’autorisation directement depuis ChatGPT.")
+            if not self.pin or self.pin[1] <= now:
+                return web.Response(status=403, text="Code expiré. Générez un nouveau code dans Home Assistant.")
+            if not secrets.compare_digest(self.pin[0], digest(form.get("pin", "").strip())):
+                return web.Response(status=403, text="Code incorrect. Revenez en arrière et réessayez.")
             self.pin = None
-            params = self.pending.pop(q["id"])["params"]
+            params = self.pending.pop(nonce)["params"]
             code = key(32)
             self.codes[digest(code)] = dict(exp=now+90, params=params)
             args = dict(code=code, iss=self.url)
