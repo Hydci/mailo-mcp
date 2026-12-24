@@ -80,11 +80,16 @@ class Endpoint:
         path = request.path
         if request.method not in ROUTES.get(path, ()):
             return fail(status=405)
-        if "https://" + request.host.lower() != self.site or request.headers.get("Origin") not in (
-                None, self.site, "https://chatgpt.com"):
-            return fail(status=403)
+        if "https://" + request.host.lower() != self.site:
+            _LOGGER.warning("OAuth %s %s: host mismatch", request.method, path)
+            return fail("invalid_host", 403)
+        if request.headers.get("Origin") not in (None, self.site, "https://chatgpt.com"):
+            _LOGGER.warning("OAuth %s %s: %s origin rejected", request.method, path,
+                            "null" if request.headers.get("Origin") == "null" else "foreign")
+            return fail("invalid_origin", 403)
         if request.headers.get("Content-Encoding"):
-            return fail(status=415)
+            _LOGGER.warning("OAuth %s %s: unsupported content encoding", request.method, path)
+            return fail("unsupported_content_encoding", 415)
         limit = 512000 if path == MCP else 16384
         if len(request.query_string) > 16384 or (request.content_length or 0) > limit:
             return fail(status=413)
@@ -193,7 +198,8 @@ class Endpoint:
                 return web.Response(status=400, text="Demande expirée. Recommencez depuis ChatGPT.")
             if req.method == "GET":
                 rights = "Lire, envoyer, marquer et déplacer les messages" if self.write else "Lire les messages"
-                return web.Response(content_type="text/html", text=f"""<!doctype html><html lang="fr"><meta charset="utf-8">
+                return web.Response(content_type="text/html", text=f"""<!doctype html><html lang="fr" translate="no"><meta charset="utf-8">
+                <meta name="referrer" content="same-origin">
                 <meta name="viewport" content="width=device-width,initial-scale=1"><title>Mailo MCP</title>
                 <main style="font:17px/1.6 system-ui;max-width:28em;margin:8vh auto;padding:1em">
                 <h1>Connecter ChatGPT</h1><p>{rights}</p>
@@ -205,6 +211,7 @@ class Endpoint:
                 autocomplete="off" required></label> <button>Autoriser ChatGPT</button></form></main></html>""",
                 headers={"Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; form-action 'self' https://chatgpt.com"})
             if req.headers.get("Origin") != self.site:
+                _LOGGER.warning("OAuth confirmation: same-origin check failed")
                 return web.Response(status=403, text="Origine de connexion incorrecte. Ouvrez la page d’autorisation directement depuis ChatGPT.")
             if not self.pin or self.pin[1] <= now:
                 return web.Response(status=403, text="Code expiré. Générez un nouveau code dans Home Assistant.")
@@ -256,3 +263,4 @@ class Endpoint:
         await self.save(self.data)
         return web.json_response(dict(access_token=access, token_type="Bearer", expires_in=3600,
                                       refresh_token=refresh, scope="mail"))
+

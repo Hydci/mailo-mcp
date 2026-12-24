@@ -45,7 +45,10 @@ class NativeTests(unittest.IsolatedAsyncioTestCase):
         page = await c.get(path)
         self.assertEqual(page.headers["Referrer-Policy"], "same-origin")
         nonce = parse_qs(urlsplit(path).query)["id"][0]
-        self.assertIn(f'name="id" value="{nonce}"', await page.text())
+        html = await page.text()
+        self.assertIn(f'name="id" value="{nonce}"', html)
+        self.assertIn('<meta name="referrer" content="same-origin">', html)
+        self.assertEqual((await c.post(MCP+"/confirm", headers={"Origin": "null"}, data=dict(id=nonce, pin="incorrect"))).status, 403)
         pin = self.service.pairing()
         self.assertEqual((await c.post(MCP+"/confirm", data=dict(id=nonce, pin=pin))).status, 403)
         self.assertEqual((await c.post(path, headers={"Origin": SITE}, data=dict(id="different", pin=pin))).status, 400)
@@ -84,3 +87,4 @@ class NativeTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await c.post(MCP+"/register", json={"redirect_uris":[URI+".bad"]})).status, 400)
         self.assertEqual((await c.post(MCP+"/token", data=b"x"*17000)).status, 413)
         self.assertEqual((await c.post(MCP+"/admin")).status, 405)
+

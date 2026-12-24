@@ -1,0 +1,79 @@
+"""Regression with an actual Chromium form and HA's response middleware.
+Run with MAILO_TEST_BROWSER=/path/to/chromium python -m unittest discover -s checks.
+The fixture uses isolated, local HTTPS and synthetic credentials only.
+"""
+import asyncio
+import os
+from pathlib import Path
+import ssl
+import subprocess
+import tempfile
+import unittest
+from urllib.parse import parse_qs, urlsplit
+
+from aiohttp import ClientSession, TCPConnector, web
+from aiohttp.test_utils import TestServer
+from test_native import Endpoint, MCP, URI, digest
+
+
+@unittest.skipUnless(os.environ.get("MAILO_TEST_BROWSER"), "local browser test is opt-in")
+class BrowserOAuthTest(unittest.IsolatedAsyncioTestCase):
+    async def test_confirmation_with_ha_headers(self):
+        from playwright.async_api import async_playwright
+
+        # Home Assistant's headers middleware always rewrites Referrer-Policy.
+        @web.middleware
+        async def ha_headers(req, handler):
+            res = await handler(req)
+            res.headers["Referrer-Policy"] = "no-referrer"
+            return res
+
+        origins = []
+        async def handler(req):
+            if req.path == MCP + "/confirm" and req.method == "POST":
+                origins.append(req.headers.get("Origin"))
+            return await service.handle(req)
+
+        async def save(_):
+            pass
+
+        with tempfile.TemporaryDirectory() as tmp:
+            cert, key = str(Path(tmp)/"cert.pem"), str(Path(tmp)/"key.pem")
+            subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes",
+                            "-keyout", key, "-out", cert, "-days", "1",
+                            "-subj", "/CN=127.0.0.1"], check=True, capture_output=True)
+            ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+            ctx.load_cert_chain(cert, key)
+            app = web.Application(middlewares=[ha_headers])
+            app.router.add_route("*", "/{tail:.*}", handler)
+            server = TestServer(app)
+            await server.start_server(ssl=ctx)
+            try:
+                site = str(server.make_url("/")).rstrip("/")
+                service = Endpoint(dict(origin=site), asyncio.to_thread, {}, save)
+                async with ClientSession(connector=TCPConnector(ssl=False)) as session:
+                    reg = await session.post(site+MCP+"/register", json=dict(redirect_uris=[URI], token_endpoint_auth_method="none"))
+                    cid = (await reg.json())["client_id"]
+                    params = dict(client_id=cid, redirect_uri=URI, response_type="code", state="test",
+                                  code_challenge_method="S256", code_challenge=digest("a"*50))
+                    auth = await session.get(site+MCP+"/authorize", params=params, allow_redirects=False)
+                    target = auth.headers["Location"]
+                async with async_playwright() as pw:
+                    browser = await pw.chromium.launch(executable_path=os.environ["MAILO_TEST_BROWSER"], headless=True,
+                                                       args=["--no-sandbox"])
+                    try:
+                        context = await browser.new_context(ignore_https_errors=True)
+                        # No callback is sent over the Internet during this test.
+                        await context.route("https://chatgpt.com/**", lambda route: route.fulfill(status=200, body="callback fixture"))
+                        page = await context.new_page()
+                        await page.goto(target)
+                        await page.locator('input[name="pin"]').fill(service.pairing())
+                        await page.get_by_role("button", name="Autoriser ChatGPT").click()
+                        await page.wait_for_load_state("domcontentloaded")
+                        self.assertEqual(origins, [site])
+                        self.assertTrue(page.url.startswith(URI+"?"))
+                        self.assertEqual(parse_qs(urlsplit(page.url).query)["iss"], site+MCP)
+                    finally:
+                        await browser.close()
+            finally:
+                await server.close()

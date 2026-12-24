@@ -35,6 +35,11 @@ jobs:
           python3 -m venv /tmp/bridge
           /tmp/bridge/bin/pip install 'aiohttp>=3.12,<4'
           /tmp/bridge/bin/python -m unittest discover -s checks -v
+      - name: Tester le formulaire OAuth dans Chromium
+        run: |
+          /tmp/bridge/bin/pip install playwright
+          browser=$(command -v google-chrome || command -v chromium || command -v chromium-browser)
+          MAILO_TEST_BROWSER="$browser" /tmp/bridge/bin/python -m unittest discover -s checks -p test_browser_oauth.py -v
       - name: Publier l’intégration vérifiée
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         env:
