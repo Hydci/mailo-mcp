@@ -34,8 +34,8 @@ def quoted(s):
     return '"' + s.replace('\\', '\\\\').replace('"', '\\"') + '"'
 
 
-class MoveUnsupported(ValueError):
-    """Server does not advertise safe native message moves."""
+class MoveSafetyError(ValueError):
+    """A move cannot safely proceed."""
 
 
 def check(response):
@@ -101,7 +101,7 @@ def register(cfg):
                     raise ValueError("Serveur occupé, réessayez plus tard.")
                 try:
                     return fn(*args, **kwargs)
-                except MoveUnsupported:
+                except MoveSafetyError:
                     raise
                 except Exception:
                     raise ValueError("Opération Mailo non confirmée. Vérifiez le dossier, l’UID et la connexion avant de réessayer.") from None
@@ -178,19 +178,48 @@ def register(cfg):
 
     @tool(True, True)
     def mail_move(uid: int, destination: str, folder: str = "INBOX") -> dict:
-        """Déplacer vers un dossier existant après confirmation. Nécessite IMAP MOVE."""
+        """Déplacer vers un dossier existant après confirmation. Si MOVE est absent, utilise COPY puis STORE et une purge ciblée si UIDPLUS est disponible."""
+        source = uid_str(uid)
+        target = quoted(destination)
+        if folder == destination or (folder.upper() == destination.upper() == "INBOX"):
+            raise MoveSafetyError("Le dossier de destination est identique au dossier d’origine.")
         with inbox(cfg, folder, True) as c:
-            # CAPABILITY returns bytes, unlike imaplib.capabilities (str).
             # Refresh after login: some servers advertise extensions only then.
             capabilities = {
                 token.decode("ascii").upper()
                 for line in check(c.capability()) if isinstance(line, bytes)
                 for token in line.split()
             }
-            if not capabilities.intersection({"MOVE", "IMAP4REV2"}):
-                raise MoveUnsupported("Le serveur Mailo ne propose pas IMAP MOVE ; aucun message déplacé.")
             fetch(c, uid)
-            check(c.uid("move", uid_str(uid), quoted(destination)))
-        return {"ok": True}
+            if capabilities.intersection({"MOVE", "IMAP4REV2"}):
+                check(c.uid("move", source, target))
+                return {"ok": True, "method": "uid_move"}
+
+            # Never repeat a previous partial move and create another copy.
+            deleted = check(c.uid("search", None, "UID", source, "DELETED"))
+            if any(line and source.encode("ascii") in line.split() for line in deleted):
+                raise MoveSafetyError("Le message est déjà marqué supprimé. Vérifiez la destination avant toute nouvelle tentative.")
+
+            # Without MOVE, make a confirmed copy before changing the source.
+            check(c.uid("copy", source, target))
+            result = {"ok": False, "method": "uid_copy_store", "copy_confirmed": True}
+            try:
+                check(c.uid("store", source, "+FLAGS.SILENT", r"(\Deleted)"))
+            except Exception:
+                return {**result, "source_marked_deleted": None,
+                        "message": "Copie confirmée ; marquage de l’original non confirmé. Vérifiez les deux dossiers avant de réessayer."}
+            result["source_marked_deleted"] = True
+
+            if "UIDPLUS" not in capabilities:
+                # A global EXPUNGE could delete other clients' marked messages.
+                return {**result, "purge_pending": True,
+                        "message": "Copie confirmée et original marqué supprimé. UIDPLUS absent : aucune purge globale effectuée."}
+
+            try:
+                check(c.uid("expunge", source))
+            except Exception:
+                return {**result, "purge_pending": True,
+                        "message": "Copie confirmée et original marqué supprimé ; purge ciblée non confirmée. Ne pas réessayer avant vérification."}
+            return {**result, "ok": True, "method": "uid_copy_store_expunge", "purge_pending": False}
 
     return tools
