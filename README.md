@@ -1,6 +1,17 @@
 # Mailo MCP
 
-Reliez une boîte Mailo à ChatGPT avec une seule intégration Home Assistant. Recherchez et lisez vos messages sans les marquer comme lus. Les messages envoyés sont enregistrés dans le dossier Envoyés de Mailo après acceptation SMTP. Les favoris (étoiles) peuvent être recherchés, ajoutés et retirés, indépendamment de l’état lu/non lu. L’envoi, les réponses, le marquage et le déplacement sont désactivés par défaut.
+Reliez une boîte Mailo à ChatGPT avec une seule intégration Home Assistant, sans dépendre d'un connecteur tiers.
+
+## ✨ Fonctionnalités validées
+
+- ✅ Recherche et lecture des mails, sans les marquer comme lus.
+- ✅ Mise en favoris (étoile) et recherche des messages favoris.
+- ✅ Suppression des mails par déplacement vers la corbeille.
+- ✅ Envoi de mails via SMTP.
+- ✅ Enregistrement automatique dans les messages envoyés de Mailo après acceptation SMTP.
+- ✅ Réception des messages envoyés sur Gmail, vérifiée en conditions réelles.
+
+Les étoiles peuvent aussi être retirées indépendamment de l'état lu/non lu. L'envoi, les réponses, le marquage et le déplacement sont désactivés par défaut.
 
 ## Installation
 
