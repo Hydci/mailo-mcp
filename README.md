@@ -13,6 +13,8 @@ Reliez une boîte Mailo à ChatGPT avec une seule intégration Home Assistant.
 
 Les étoiles peuvent aussi être retirées indépendamment de l'état lu/non lu. L'envoi, les réponses, le marquage et le déplacement sont désactivés par défaut.
 
+> ⚠️ **Mode écriture :** un mail piégé peut contenir des instructions destinées à l'IA (envoyer, déplacer…). Gardez les confirmations d'actions activées dans ChatGPT et relisez le destinataire et le contenu avant de valider. L'intégration ne demande pas de confirmation de son côté.
+
 ## Installation
 
 1. [Ajouter Mailo MCP au Marketplace (HACS)](https://my.home-assistant.io/redirect/hacs_repository/?owner=Hydci&repository=mailo-mcp&category=integration), télécharger l’intégration et redémarrer Home Assistant. En installation manuelle, copier uniquement `custom_components/mailo_mcp` dans `config/custom_components/` puis redémarrer.

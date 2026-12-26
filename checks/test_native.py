@@ -88,3 +88,17 @@ class NativeTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await c.post(MCP+"/token", data=b"x"*17000)).status, 413)
         self.assertEqual((await c.post(MCP+"/admin")).status, 405)
 
+    async def test_full_registry_keeps_authorized_clients(self):
+        body = dict(redirect_uris=[URI], token_endpoint_auth_method="none")
+        async def register():
+            res = await self.client.post(MCP+"/register", json=body)
+            self.assertEqual(res.status, 201)
+            return (await res.json())["client_id"]
+        owner = await register()
+        self.service.tokens["held"] = dict(kind="refresh", cid=owner, exp=2**40)
+        oldest = await register()
+        for _ in range(100):
+            await register()
+        self.assertEqual(len(self.service.clients), 100)
+        self.assertIn(owner, self.service.clients)
+        self.assertNotIn(oldest, self.service.clients)

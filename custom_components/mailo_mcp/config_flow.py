@@ -5,7 +5,7 @@ from homeassistant import config_entries
 from homeassistant.core import callback
 from homeassistant.helpers import selector
 from . import DOMAIN, mail
-from .bridge import MCP
+from .const import MCP
 from .endpoint import origin
 
 
