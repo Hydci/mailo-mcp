@@ -1,9 +1,8 @@
 """Mailo MCP, served directly by Home Assistant."""
 from aiohttp import web
-from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.http import HomeAssistantView
 from homeassistant.helpers.storage import Store
-from .bridge import MCP, ROUTES, forward
+from .const import MCP, ROUTES
 from .endpoint import Endpoint
 
 DOMAIN = "mailo_mcp"
@@ -23,10 +22,10 @@ class MailoView(HomeAssistantView):
     async def get(self, request):
         if not self.enabled:
             return web.Response(status=404)
-        if self.endpoint:
-            return await self.endpoint.handle(request)
-        # Only existing 0.1.1 entries have empty data, until reconfigured.
-        return await forward(request, async_get_clientsession(self.hass))
+        if not self.endpoint:
+            # Entries created by 0.1.1 have no account until reconfigured.
+            return web.Response(status=503, text="Configurez le compte dans Mailo MCP.")
+        return await self.endpoint.handle(request)
 
     post = get
     delete = get

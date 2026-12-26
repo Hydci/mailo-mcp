@@ -10,12 +10,13 @@ import time
 from urllib.parse import parse_qsl, urlencode, urlsplit
 
 from aiohttp import BasicAuth, web
-from .bridge import MCP, ROUTES
+from .const import MCP, ROUTES
 from .rpc import RPC
 
 PROTECTED = "/.well-known/oauth-protected-resource" + MCP
 ISSUER = "/.well-known/oauth-authorization-server" + MCP
 CALLBACK = re.compile(r"https://chatgpt\.com/(?:connector_platform_oauth_redirect|connector/oauth/[a-zA-Z0-9_-]+)")
+LIMIT = 100  # registered clients, and authorizations in progress
 METHODS = ["client_secret_post", "client_secret_basic", "none"]
 key = secrets.token_urlsafe
 _LOGGER = logging.getLogger(__name__)
@@ -124,109 +125,143 @@ class Endpoint:
                                    "Referrer-Policy": "same-origin" if path == MCP + "/confirm" and request.method == "GET" else "no-referrer"})
             return result
 
+    def make_room(self):
+        """Evict the oldest never-authorized client, so strangers cannot lock us out."""
+        if len(self.clients) < LIMIT:
+            return True
+        authorized = {token["cid"] for token in self.tokens.values()}
+        for cid in self.clients:
+            if cid not in authorized:
+                del self.clients[cid]
+                return True
+        return False
+
     async def oauth(self, req, body):
         path = req.path
         if path == PROTECTED:
-            return web.json_response(dict(resource=self.url, authorization_servers=[self.url],
-                scopes_supported=["mail"], bearer_methods_supported=["header"]))
+            return self.resource_metadata()
         if path == ISSUER:
-            return web.json_response(dict(issuer=self.url, authorization_endpoint=self.url+"/authorize",
-                registration_endpoint=self.url+"/register", token_endpoint=self.url+"/token",
-                scopes_supported=["mail"], response_types_supported=["code"],
-                grant_types_supported=["authorization_code", "refresh_token"],
-                token_endpoint_auth_methods_supported=METHODS, code_challenge_methods_supported=["S256"],
-                authorization_response_iss_parameter_supported=True))
-        now = int(time.time())
-        for bucket in (self.pending, self.codes, self.tokens, self.clients):
-            for name in list(bucket):
-                if bucket[name]["exp"] <= now:
-                    del bucket[name]
+            return self.server_metadata()
+        self.purge()
         if path == MCP + "/register":
-            if req.content_type != "application/json":
-                return fail(status=415)
-            data = json.loads(body)
-            if not isinstance(data, dict):
-                return fail()
-            uris = data["redirect_uris"]
-            if not isinstance(uris, list) or not uris or not all(CALLBACK.fullmatch(u) for u in uris):
-                return fail("invalid_redirect_uri")
-            method = data.get("token_endpoint_auth_method", "client_secret_basic")
-            if method not in METHODS or len(self.clients) >= 100:
-                return fail("invalid_client_metadata")
-            cid = key(24)
-            reply = dict(client_id=cid, redirect_uris=uris, token_endpoint_auth_method=method,
-                         grant_types=["authorization_code", "refresh_token"], response_types=["code"], scope="mail")
-            client = dict(uris=uris, method=method, exp=now+3600)
-            if method != "none":
-                reply.update(client_secret=key(32), client_secret_expires_at=0)
-                client["secret"] = digest(reply["client_secret"])
-            self.clients[cid] = client
-            await self.save(self.data)
-            return web.json_response(reply, status=201)
-        q = fields(list(req.query.items()))
+            return await self.register(req, body)
+        query = fields(list(req.query.items()))
         form = {}
         if req.method == "POST":
             if req.content_type != "application/x-www-form-urlencoded":
                 return fail(status=415)
             form = fields(parse_qsl(body.decode(), keep_blank_values=True, max_num_fields=40))
         if path == MCP + "/authorize":
-            values = form if req.method == "POST" else q
-            cid = values["client_id"]
-            client = self.clients.get(cid)
-            if (not client or values["redirect_uri"] not in client["uris"] or values["response_type"] != "code"
-                    or values.get("resource", self.url) != self.url or values.get("scope", "mail") != "mail"
-                    or values["code_challenge_method"] != "S256"
-                    or not re.fullmatch(r"[\w-]{43}", values["code_challenge"], re.ASCII)
-                    or len(self.pending) >= 100):
-                return fail()
-            nonce = key(32)
-            self.pending[nonce] = dict(exp=now+600, params=values)
-            return web.Response(status=303, headers={"Location": self.url + "/confirm?id=" + nonce})
+            return self.authorize(form if req.method == "POST" else query)
         if path == MCP + "/confirm":
-            # A POST form carries its own nonce. Some browsers or reverse
-            # proxies strip the query from the form submission URL.
-            nonce = q.get("id")
-            if req.method == "POST":
-                submitted = form.get("id")
-                if nonce and submitted and nonce != submitted:
-                    return web.Response(status=400, text="Demande incohérente. Recommencez depuis ChatGPT.")
-                nonce = submitted or nonce
-            if not nonce:
-                return web.Response(status=400, text="Identifiant de connexion manquant. Recommencez depuis ChatGPT.")
-            item = self.pending.get(nonce)
-            if not item:
-                return web.Response(status=400, text="Demande expirée. Recommencez depuis ChatGPT.")
-            if req.method == "GET":
-                rights = "Lire, envoyer, marquer et déplacer les messages" if self.write else "Lire les messages"
-                return web.Response(content_type="text/html", text=f"""<!doctype html><html lang="fr" translate="no"><meta charset="utf-8">
-                <meta name="referrer" content="same-origin">
-                <meta name="viewport" content="width=device-width,initial-scale=1"><title>Mailo MCP</title>
-                <main style="font:17px/1.6 system-ui;max-width:28em;margin:8vh auto;padding:1em">
-                <h1>Connecter ChatGPT</h1><p>{rights}</p>
-                <p>Continuez uniquement si vous avez lancé cette connexion. Dans Home Assistant, ouvrez
-                Appareils et services → Mailo MCP → Configurer → Générer un code. Gardez ce code secret.</p>
-                <form method="post" action="{MCP}/confirm">
-                <input type="hidden" name="id" value="{nonce}">
-                <label>Code temporaire<br><input type="password" name="pin"
-                autocomplete="off" required></label> <button>Autoriser ChatGPT</button></form></main></html>""",
-                headers={"Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; form-action 'self' https://chatgpt.com"})
-            if req.headers.get("Origin") != self.site:
-                _LOGGER.warning("OAuth confirmation: same-origin check failed")
-                return web.Response(status=403, text="Origine de connexion incorrecte. Ouvrez la page d’autorisation directement depuis ChatGPT.")
-            if not self.pin or self.pin[1] <= now:
-                return web.Response(status=403, text="Code expiré. Générez un nouveau code dans Home Assistant.")
-            if not secrets.compare_digest(self.pin[0], digest(form.get("pin", "").strip())):
-                return web.Response(status=403, text="Code incorrect. Revenez en arrière et réessayez.")
-            self.pin = None
-            params = self.pending.pop(nonce)["params"]
-            code = key(32)
-            self.codes[digest(code)] = dict(exp=now+90, params=params)
-            args = dict(code=code, iss=self.url)
-            if "state" in params:
-                args["state"] = params["state"]
-            return web.Response(status=303, headers={"Location": params["redirect_uri"] + "?" + urlencode(args)})
-        if path != MCP + "/token":
-            return fail(status=404)
+            return self.confirm(req, query, form)
+        if path == MCP + "/token":
+            return await self.token(req, form)
+        return fail(status=404)
+
+    def resource_metadata(self):
+        return web.json_response(dict(resource=self.url, authorization_servers=[self.url],
+            scopes_supported=["mail"], bearer_methods_supported=["header"]))
+
+    def server_metadata(self):
+        return web.json_response(dict(issuer=self.url, authorization_endpoint=self.url+"/authorize",
+            registration_endpoint=self.url+"/register", token_endpoint=self.url+"/token",
+            scopes_supported=["mail"], response_types_supported=["code"],
+            grant_types_supported=["authorization_code", "refresh_token"],
+            token_endpoint_auth_methods_supported=METHODS, code_challenge_methods_supported=["S256"],
+            authorization_response_iss_parameter_supported=True))
+
+    def purge(self):
+        now = int(time.time())
+        for bucket in (self.pending, self.codes, self.tokens, self.clients):
+            for name in list(bucket):
+                if bucket[name]["exp"] <= now:
+                    del bucket[name]
+
+    async def register(self, req, body):
+        if req.content_type != "application/json":
+            return fail(status=415)
+        data = json.loads(body)
+        if not isinstance(data, dict):
+            return fail()
+        uris = data["redirect_uris"]
+        if not isinstance(uris, list) or not uris or not all(CALLBACK.fullmatch(u) for u in uris):
+            return fail("invalid_redirect_uri")
+        method = data.get("token_endpoint_auth_method", "client_secret_basic")
+        if method not in METHODS or not self.make_room():
+            return fail("invalid_client_metadata")
+        cid = key(24)
+        reply = dict(client_id=cid, redirect_uris=uris, token_endpoint_auth_method=method,
+                     grant_types=["authorization_code", "refresh_token"], response_types=["code"], scope="mail")
+        client = dict(uris=uris, method=method, exp=int(time.time())+3600)
+        if method != "none":
+            reply.update(client_secret=key(32), client_secret_expires_at=0)
+            client["secret"] = digest(reply["client_secret"])
+        self.clients[cid] = client
+        await self.save(self.data)
+        return web.json_response(reply, status=201)
+
+    def authorize(self, values):
+        cid = values["client_id"]
+        client = self.clients.get(cid)
+        if (not client or values["redirect_uri"] not in client["uris"] or values["response_type"] != "code"
+                or values.get("resource", self.url) != self.url or values.get("scope", "mail") != "mail"
+                or values["code_challenge_method"] != "S256"
+                or not re.fullmatch(r"[\w-]{43}", values["code_challenge"], re.ASCII)):
+            return fail()
+        if len(self.pending) >= LIMIT:
+            del self.pending[next(iter(self.pending))]
+        nonce = key(32)
+        self.pending[nonce] = dict(exp=int(time.time())+600, params=values)
+        return web.Response(status=303, headers={"Location": self.url + "/confirm?id=" + nonce})
+
+    def confirm(self, req, q, form):
+        now = int(time.time())
+        # A POST form carries its own nonce. Some browsers or reverse
+        # proxies strip the query from the form submission URL.
+        nonce = q.get("id")
+        if req.method == "POST":
+            submitted = form.get("id")
+            if nonce and submitted and nonce != submitted:
+                return web.Response(status=400, text="Demande incohérente. Recommencez depuis ChatGPT.")
+            nonce = submitted or nonce
+        if not nonce:
+            return web.Response(status=400, text="Identifiant de connexion manquant. Recommencez depuis ChatGPT.")
+        item = self.pending.get(nonce)
+        if not item:
+            return web.Response(status=400, text="Demande expirée. Recommencez depuis ChatGPT.")
+        if req.method == "GET":
+            rights = "Lire, envoyer, marquer et déplacer les messages" if self.write else "Lire les messages"
+            return web.Response(content_type="text/html", text=f"""<!doctype html><html lang="fr" translate="no"><meta charset="utf-8">
+            <meta name="referrer" content="same-origin">
+            <meta name="viewport" content="width=device-width,initial-scale=1"><title>Mailo MCP</title>
+            <main style="font:17px/1.6 system-ui;max-width:28em;margin:8vh auto;padding:1em">
+            <h1>Connecter ChatGPT</h1><p>{rights}</p>
+            <p>Continuez uniquement si vous avez lancé cette connexion. Dans Home Assistant, ouvrez
+            Appareils et services → Mailo MCP → Configurer → Générer un code. Gardez ce code secret.</p>
+            <form method="post" action="{MCP}/confirm">
+            <input type="hidden" name="id" value="{nonce}">
+            <label>Code temporaire<br><input type="password" name="pin"
+            autocomplete="off" required></label> <button>Autoriser ChatGPT</button></form></main></html>""",
+            headers={"Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; form-action 'self' https://chatgpt.com"})
+        if req.headers.get("Origin") != self.site:
+            _LOGGER.warning("OAuth confirmation: same-origin check failed")
+            return web.Response(status=403, text="Origine de connexion incorrecte. Ouvrez la page d’autorisation directement depuis ChatGPT.")
+        if not self.pin or self.pin[1] <= now:
+            return web.Response(status=403, text="Code expiré. Générez un nouveau code dans Home Assistant.")
+        if not secrets.compare_digest(self.pin[0], digest(form.get("pin", "").strip())):
+            return web.Response(status=403, text="Code incorrect. Revenez en arrière et réessayez.")
+        self.pin = None
+        params = self.pending.pop(nonce)["params"]
+        code = key(32)
+        self.codes[digest(code)] = dict(exp=now+90, params=params)
+        args = dict(code=code, iss=self.url)
+        if "state" in params:
+            args["state"] = params["state"]
+        return web.Response(status=303, headers={"Location": params["redirect_uri"] + "?" + urlencode(args)})
+
+    async def token(self, req, form):
+        now = int(time.time())
         cid, secret = form.get("client_id"), form.get("client_secret")
         method = "none" if secret is None else "client_secret_post"
         if req.headers.get("Authorization"):
@@ -263,4 +298,3 @@ class Endpoint:
         await self.save(self.data)
         return web.json_response(dict(access_token=access, token_type="Bearer", expires_in=3600,
                                       refresh_token=refresh, scope="mail"))
-
