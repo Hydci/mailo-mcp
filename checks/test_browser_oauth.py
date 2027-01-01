@@ -73,7 +73,7 @@ class BrowserOAuthTest(unittest.IsolatedAsyncioTestCase):
                 async with async_playwright() as pw:
                     browser = await pw.chromium.launch(executable_path=os.environ["MAILO_TEST_BROWSER"], headless=True,
                                                        args=["--no-sandbox", "--no-proxy-server",
-                                                              f"--host-resolver-rules=MAP {callback.hostname} 127.0.0.1:{urlsplit(site).port}, MAP * ~NOTFOUND"])
+                                                              f"--host-resolver-rules=MAP {callback.hostname} 127.0.0.1:{urlsplit(site).port}, MAP * ~NOTFOUND, EXCLUDE 127.0.0.1"])
                     try:
                         context = await browser.new_context(ignore_https_errors=True)
                         # Chromium resolves the callback to our local HTTPS fixture.
