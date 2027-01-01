@@ -13,12 +13,18 @@ from urllib.parse import parse_qs, urlsplit
 
 from aiohttp import ClientSession, TCPConnector, web
 from aiohttp.test_utils import TestServer
-from test_native import Endpoint, MCP, URI, digest
+from test_native import Endpoint, MCP, URI, MISTRAL_URI, digest
 
 
 @unittest.skipUnless(os.environ.get("MAILO_TEST_BROWSER"), "local browser test is opt-in")
 class BrowserOAuthTest(unittest.IsolatedAsyncioTestCase):
     async def test_confirmation_with_ha_headers(self):
+        await self.check_confirmation(URI, "ChatGPT")
+
+    async def test_mistral_confirmation_with_ha_headers(self):
+        await self.check_confirmation(MISTRAL_URI, "Mistral Vibe")
+
+    async def check_confirmation(self, uri, provider):
         from playwright.async_api import async_playwright
 
         # Home Assistant's headers middleware always rewrites Referrer-Policy.
@@ -52,9 +58,9 @@ class BrowserOAuthTest(unittest.IsolatedAsyncioTestCase):
                 site = str(server.make_url("/")).rstrip("/")
                 service = Endpoint(dict(origin=site), asyncio.to_thread, {}, save)
                 async with ClientSession(connector=TCPConnector(ssl=False)) as session:
-                    reg = await session.post(site+MCP+"/register", json=dict(redirect_uris=[URI], token_endpoint_auth_method="none"))
+                    reg = await session.post(site+MCP+"/register", json=dict(redirect_uris=[uri], token_endpoint_auth_method="none"))
                     cid = (await reg.json())["client_id"]
-                    params = dict(client_id=cid, redirect_uri=URI, response_type="code", state="test",
+                    params = dict(client_id=cid, redirect_uri=uri, response_type="code", state="test",
                                   code_challenge_method="S256", code_challenge=digest("a"*50))
                     auth = await session.get(site+MCP+"/authorize", params=params, allow_redirects=False)
                     target = auth.headers["Location"]
@@ -64,20 +70,20 @@ class BrowserOAuthTest(unittest.IsolatedAsyncioTestCase):
                     try:
                         context = await browser.new_context(ignore_https_errors=True)
                         # No callback is sent over the Internet during this test.
-                        await context.route("https://chatgpt.com/**", lambda route: route.fulfill(status=200, body="callback fixture"))
+                        await context.route(uri+"*", lambda route: route.fulfill(status=200, body="callback fixture"))
                         page = await context.new_page()
                         await page.goto(target)
                         await page.locator('input[name="pin"]').fill(service.pairing())
-                        await page.get_by_role("button", name="Autoriser ChatGPT").click()
+                        await page.get_by_role("button", name="Autoriser "+provider).click()
                         await page.wait_for_load_state("domcontentloaded")
                         self.assertEqual(origins, [site])
-                        self.assertTrue(page.url.startswith(URI+"?"))
+                        self.assertTrue(page.url.startswith(uri+"?"))
                         result = parse_qs(urlsplit(page.url).query)
                         self.assertEqual(result["iss"], [site+MCP])
                         self.assertEqual(result["state"], ["test"])
                         async with ClientSession(connector=TCPConnector(ssl=False)) as session:
                             exchange = await session.post(site+MCP+"/token", data=dict(
-                                grant_type="authorization_code", client_id=cid, redirect_uri=URI,
+                                grant_type="authorization_code", client_id=cid, redirect_uri=uri,
                                 code=result["code"][0], code_verifier="a"*50))
                             self.assertEqual(exchange.status, 200)
                             self.assertEqual((await exchange.json())["token_type"], "Bearer")

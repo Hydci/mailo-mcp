@@ -15,6 +15,7 @@ from standalone.endpoint import Endpoint, MCP, PROTECTED, ISSUER, digest
 
 SITE = "https://ha.example.org"
 URI = "https://chatgpt.com/connector_platform_oauth_redirect"
+MISTRAL_URI = "https://callback.mistral.ai/v1/integrations_auth/oauth2_callback"
 
 
 class NativeTests(unittest.IsolatedAsyncioTestCase):
@@ -79,6 +80,80 @@ class NativeTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await token(refresh)).status, 400)
         await self.service.revoke()
         self.assertEqual((await rpc("tools/list")).status, 401)
+
+    async def test_mistral_oauth(self):
+        c = self.client
+        # Run through DCR, consent, PKCE exchange and refresh for all supported methods.
+        for method in ("none", "client_secret_post", "client_secret_basic"):
+            with self.subTest(method=method):
+                reg = await c.post(MCP+"/register", json=dict(
+                    redirect_uris=[MISTRAL_URI], token_endpoint_auth_method=method,
+                    client_name="Mistral Vibe"), headers={"Origin": "https://vibe.mistral.ai"})
+                self.assertEqual(reg.status, 201)
+                client = await reg.json()
+                self.assertEqual(client["redirect_uris"], [MISTRAL_URI])
+                self.assertEqual(client["token_endpoint_auth_method"], method)
+                cid = client["client_id"]
+                verifier = "a"*50
+                params = dict(client_id=cid, redirect_uri=MISTRAL_URI, response_type="code",
+                              state="mistral-test", resource=SITE+MCP, scope="mail",
+                              code_challenge_method="S256", code_challenge=digest(verifier))
+                res = await c.get(MCP+"/authorize", params=params, allow_redirects=False)
+                self.assertEqual(res.status, 303)
+                path = res.headers["Location"][len(SITE):]
+                page = await c.get(path)
+                self.assertIn("Autoriser Mistral Vibe", await page.text())
+                nonce = parse_qs(urlsplit(path).query)["id"][0]
+                pin = self.service.pairing()
+                # Trusted client origins still cannot submit the PIN cross-origin.
+                denied = await c.post(MCP+"/confirm", headers={"Origin": "https://vibe.mistral.ai"},
+                                      data=dict(id=nonce, pin=pin), allow_redirects=False)
+                self.assertEqual(denied.status, 403)
+                res = await c.post(MCP+"/confirm", headers={"Origin": SITE},
+                                   data=dict(id=nonce, pin=pin), allow_redirects=False)
+                self.assertEqual(res.status, 303)
+                redirect = res.headers["Location"]
+                self.assertTrue(redirect.startswith(MISTRAL_URI+"?"))
+                args = parse_qs(urlsplit(redirect).query)
+                self.assertEqual(args["state"], ["mistral-test"])
+                self.assertEqual(args["iss"], [SITE+MCP])
+                form = dict(grant_type="authorization_code", code=args["code"][0],
+                            redirect_uri=MISTRAL_URI, code_verifier=verifier, client_id=cid)
+                headers = {}
+                if method == "client_secret_post":
+                    form["client_secret"] = client["client_secret"]
+                elif method == "client_secret_basic":
+                    from aiohttp import BasicAuth
+                    headers["Authorization"] = BasicAuth(cid, client["client_secret"]).encode()
+                exchange = await c.post(MCP+"/token", data=form, headers=headers)
+                self.assertEqual(exchange.status, 200)
+                tokens = await exchange.json()
+                access = {"Authorization": "Bearer "+tokens["access_token"]}
+                res = await c.post(MCP, json=dict(jsonrpc="2.0", id=1, method="tools/list"),
+                                   headers=access)
+                self.assertEqual(res.status, 200)
+                self.assertIn("tools", (await res.json())["result"])
+                refresh = dict(grant_type="refresh_token", refresh_token=tokens["refresh_token"],
+                               client_id=cid)
+                if method == "client_secret_post":
+                    refresh["client_secret"] = client["client_secret"]
+                self.assertEqual((await c.post(MCP+"/token", data=refresh, headers=headers)).status, 200)
+
+    async def test_callback_allowlist(self):
+        c = self.client
+        for uri in (URI, "https://chatgpt.com/connector/oauth/test_1", MISTRAL_URI):
+            res = await c.post(MCP+"/register", json={"redirect_uris": [uri]})
+            self.assertEqual(res.status, 201)
+        for uri in (MISTRAL_URI+"/", MISTRAL_URI+"?x=1", MISTRAL_URI+"#x",
+                    MISTRAL_URI.replace("callback.mistral.ai", "callback.mistral.ai.evil.example"),
+                    MISTRAL_URI.replace("https:", "http:"),
+                    "https://callback.mistral.ai/other", "http://127.0.0.1:47823/callback",
+                    "https://evil.example/callback", 123):
+            res = await c.post(MCP+"/register", json={"redirect_uris": [uri]})
+            self.assertEqual(res.status, 400)
+            self.assertEqual((await res.json())["error"], "invalid_redirect_uri")
+        self.assertEqual((await c.post(MCP+"/register", json={"redirect_uris": [MISTRAL_URI]},
+                                      headers={"Origin": "https://evil.example"})).status, 403)
 
     async def test_reject(self):
         c = self.client

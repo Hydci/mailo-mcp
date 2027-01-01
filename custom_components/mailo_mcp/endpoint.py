@@ -16,10 +16,17 @@ from .rpc import RPC
 PROTECTED = "/.well-known/oauth-protected-resource" + MCP
 ISSUER = "/.well-known/oauth-authorization-server" + MCP
 CALLBACK = re.compile(r"https://chatgpt\.com/(?:connector_platform_oauth_redirect|connector/oauth/[a-zA-Z0-9_-]+)")
+MISTRAL_CALLBACK = "https://callback.mistral.ai/v1/integrations_auth/oauth2_callback"
+CLIENT_ORIGINS = ("https://chatgpt.com", "https://vibe.mistral.ai", "https://chat.mistral.ai",
+                  "https://callback.mistral.ai")
 LIMIT = 100  # registered clients, and authorizations in progress
 METHODS = ["client_secret_post", "client_secret_basic", "none"]
 key = secrets.token_urlsafe
 _LOGGER = logging.getLogger(__name__)
+
+
+def valid_callback(uri):
+    return isinstance(uri, str) and (uri == MISTRAL_CALLBACK or CALLBACK.fullmatch(uri) is not None)
 
 
 def origin(raw):
@@ -84,7 +91,7 @@ class Endpoint:
         if "https://" + request.host.lower() != self.site:
             _LOGGER.warning("OAuth %s %s: host mismatch", request.method, path)
             return fail("invalid_host", 403)
-        if request.headers.get("Origin") not in (None, self.site, "https://chatgpt.com"):
+        if request.headers.get("Origin") not in (None, self.site, *CLIENT_ORIGINS):
             _LOGGER.warning("OAuth %s %s: %s origin rejected", request.method, path,
                             "null" if request.headers.get("Origin") == "null" else "foreign")
             return fail("invalid_origin", 403)
@@ -185,7 +192,7 @@ class Endpoint:
         if not isinstance(data, dict):
             return fail()
         uris = data["redirect_uris"]
-        if not isinstance(uris, list) or not uris or not all(CALLBACK.fullmatch(u) for u in uris):
+        if not isinstance(uris, list) or not uris or not all(valid_callback(u) for u in uris):
             return fail("invalid_redirect_uri")
         method = data.get("token_endpoint_auth_method", "client_secret_basic")
         if method not in METHODS or not self.make_room():
@@ -223,30 +230,31 @@ class Endpoint:
         if req.method == "POST":
             submitted = form.get("id")
             if nonce and submitted and nonce != submitted:
-                return web.Response(status=400, text="Demande incohérente. Recommencez depuis ChatGPT.")
+                return web.Response(status=400, text="Demande incohérente. Recommencez depuis votre connecteur IA.")
             nonce = submitted or nonce
         if not nonce:
-            return web.Response(status=400, text="Identifiant de connexion manquant. Recommencez depuis ChatGPT.")
+            return web.Response(status=400, text="Identifiant de connexion manquant. Recommencez depuis votre connecteur IA.")
         item = self.pending.get(nonce)
         if not item:
-            return web.Response(status=400, text="Demande expirée. Recommencez depuis ChatGPT.")
+            return web.Response(status=400, text="Demande expirée. Recommencez depuis votre connecteur IA.")
         if req.method == "GET":
             rights = "Lire, envoyer, marquer et déplacer les messages" if self.write else "Lire les messages"
+            provider = "Mistral Vibe" if item["params"]["redirect_uri"] == MISTRAL_CALLBACK else "ChatGPT"
             return web.Response(content_type="text/html", text=f"""<!doctype html><html lang="fr" translate="no"><meta charset="utf-8">
             <meta name="referrer" content="same-origin">
             <meta name="viewport" content="width=device-width,initial-scale=1"><title>Mailo MCP</title>
             <main style="font:17px/1.6 system-ui;max-width:28em;margin:8vh auto;padding:1em">
-            <h1>Connecter ChatGPT</h1><p>{rights}</p>
+            <h1>Connecter {provider}</h1><p>{rights}</p>
             <p>Continuez uniquement si vous avez lancé cette connexion. Dans Home Assistant, ouvrez
             Appareils et services → Mailo MCP → Configurer → Générer un code. Gardez ce code secret.</p>
             <form method="post" action="{MCP}/confirm">
             <input type="hidden" name="id" value="{nonce}">
             <label>Code temporaire<br><input type="password" name="pin"
-            autocomplete="off" required></label> <button>Autoriser ChatGPT</button></form></main></html>""",
-            headers={"Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; form-action 'self' https://chatgpt.com"})
+            autocomplete="off" required></label> <button>Autoriser {provider}</button></form></main></html>""",
+            headers={"Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; form-action 'self' https://chatgpt.com https://callback.mistral.ai"})
         if req.headers.get("Origin") != self.site:
             _LOGGER.warning("OAuth confirmation: same-origin check failed")
-            return web.Response(status=403, text="Origine de connexion incorrecte. Ouvrez la page d’autorisation directement depuis ChatGPT.")
+            return web.Response(status=403, text="Origine de connexion incorrecte. Ouvrez la page d’autorisation directement depuis votre connecteur IA.")
         if not self.pin or self.pin[1] <= now:
             return web.Response(status=403, text="Code expiré. Générez un nouveau code dans Home Assistant.")
         if not secrets.compare_digest(self.pin[0], digest(form.get("pin", "").strip())):

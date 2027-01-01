@@ -4,7 +4,7 @@
     "step": {
       "user": {
         "title": "Mailo MCP",
-        "description": "Enter the public HTTPS address of Home Assistant without a path. Saving replaces previous access and requires reconnecting ChatGPT.",
+        "description": "Enter the public HTTPS address of Home Assistant without a path. Saving replaces previous access and requires reconnecting your AI clients.",
         "data": {
           "email": "Email Mailo",
           "password": "Mailo password",
@@ -33,7 +33,7 @@
       },
       "account": {
         "title": "Mailo MCP",
-        "description": "Enter the public HTTPS address of Home Assistant without a path. Saving replaces previous access and requires reconnecting ChatGPT.",
+        "description": "Enter the public HTTPS address of Home Assistant without a path. Saving replaces previous access and requires reconnecting your AI clients.",
         "data": {
           "email": "Email Mailo",
           "password": "Mailo password",
@@ -43,7 +43,7 @@
       },
       "pair": {
         "title": "Generate a code",
-        "description": "MCP URL for ChatGPT (OAuth)\n\n`{url}`\n\nSingle-use code valid for 5 minutes. Enter only on your Mailo MCP authorization page.\n\n`{pin}`"
+        "description": "MCP URL for ChatGPT or Mistral Vibe (OAuth)\n\n`{url}`\n\nSingle-use code valid for 5 minutes. Enter only on your Mailo MCP authorization page.\n\n`{pin}`"
       },
       "revoke": {
         "title": "Revoke access",

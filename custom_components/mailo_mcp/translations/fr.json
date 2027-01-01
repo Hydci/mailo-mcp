@@ -4,7 +4,7 @@
     "step": {
       "user": {
         "title": "Mailo MCP",
-        "description": "Indiquez le domaine HTTPS de Home Assistant sans chemin. Enregistrer remplace les accès précédents et nécessite une nouvelle connexion dans ChatGPT.",
+        "description": "Indiquez le domaine HTTPS de Home Assistant sans chemin. Enregistrer remplace les accès précédents et nécessite une nouvelle connexion de vos clients IA.",
         "data": {
           "email": "Email Mailo",
           "password": "Mot de passe Mailo",
@@ -33,7 +33,7 @@
       },
       "account": {
         "title": "Mailo MCP",
-        "description": "Indiquez le domaine HTTPS de Home Assistant sans chemin. Enregistrer remplace les accès précédents et nécessite une nouvelle connexion dans ChatGPT.",
+        "description": "Indiquez le domaine HTTPS de Home Assistant sans chemin. Enregistrer remplace les accès précédents et nécessite une nouvelle connexion de vos clients IA.",
         "data": {
           "email": "Email Mailo",
           "password": "Mot de passe Mailo",
@@ -43,7 +43,7 @@
       },
       "pair": {
         "title": "Générer un code",
-        "description": "Lien MCP à copier dans ChatGPT (OAuth)\n\n`{url}`\n\nCode à usage unique, valable 5 minutes. Saisissez-le uniquement sur votre page d’autorisation Mailo MCP.\n\n`{pin}`"
+        "description": "Lien MCP à copier dans ChatGPT ou Mistral Vibe (OAuth)\n\n`{url}`\n\nCode à usage unique, valable 5 minutes. Saisissez-le uniquement sur votre page d’autorisation Mailo MCP.\n\n`{pin}`"
       },
       "revoke": {
         "title": "Révoquer les accès",
