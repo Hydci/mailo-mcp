@@ -4,6 +4,7 @@ The fixture uses isolated, local HTTPS and synthetic credentials only.
 """
 import asyncio
 import os
+import re
 from pathlib import Path
 import ssl
 import subprocess
@@ -70,12 +71,14 @@ class BrowserOAuthTest(unittest.IsolatedAsyncioTestCase):
                     try:
                         context = await browser.new_context(ignore_https_errors=True)
                         # No callback is sent over the Internet during this test.
-                        await context.route(uri+"*", lambda route: route.fulfill(status=200, body="callback fixture"))
+                        await context.route(f"https://{urlsplit(uri).netloc}/**",
+                                            lambda route: route.fulfill(status=200, body="callback fixture"))
                         page = await context.new_page()
                         await page.goto(target)
                         await page.locator('input[name="pin"]').fill(service.pairing())
                         await page.get_by_role("button", name="Autoriser "+provider).click()
-                        await page.wait_for_load_state("domcontentloaded")
+                        await page.wait_for_url(re.compile(re.escape(uri) + r"\?"),
+                                                wait_until="domcontentloaded", timeout=10000)
                         self.assertEqual(origins, [site])
                         self.assertTrue(page.url.startswith(uri+"?"))
                         result = parse_qs(urlsplit(page.url).query)
