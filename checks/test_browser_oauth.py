@@ -36,7 +36,12 @@ class BrowserOAuthTest(unittest.IsolatedAsyncioTestCase):
             return res
 
         origins = []
+        callbacks = []
+        callback = urlsplit(uri)
         async def handler(req):
+            if req.host == callback.netloc and req.path == callback.path:
+                callbacks.append(dict(req.query))
+                return web.Response(text="callback fixture")
             if req.path == MCP + "/confirm" and req.method == "POST":
                 origins.append(req.headers.get("Origin"))
             return await service.handle(req)
@@ -67,13 +72,15 @@ class BrowserOAuthTest(unittest.IsolatedAsyncioTestCase):
                     target = auth.headers["Location"]
                 async with async_playwright() as pw:
                     browser = await pw.chromium.launch(executable_path=os.environ["MAILO_TEST_BROWSER"], headless=True,
-                                                       args=["--no-sandbox"])
+                                                       args=["--no-sandbox", "--no-proxy-server",
+                                                              f"--host-resolver-rules=MAP {callback.hostname} 127.0.0.1:{urlsplit(site).port}, MAP * ~NOTFOUND"])
                     try:
                         context = await browser.new_context(ignore_https_errors=True)
-                        # No callback is sent over the Internet during this test.
-                        await context.route(f"https://{urlsplit(uri).netloc}/**",
-                                            lambda route: route.fulfill(status=200, body="callback fixture"))
+                        # Chromium resolves the callback to our local HTTPS fixture.
+                        # All other hostnames are blocked by the host-resolver rules.
                         page = await context.new_page()
+                        page.on("console", lambda msg: print("Browser:", msg.text) if msg.type == "error" else None)
+                        page.on("requestfailed", lambda req: print("Request failed:", urlsplit(req.url).netloc, req.failure))
                         await page.goto(target)
                         await page.locator('input[name="pin"]').fill(service.pairing())
                         await page.get_by_role("button", name="Autoriser "+provider).click()
@@ -84,6 +91,8 @@ class BrowserOAuthTest(unittest.IsolatedAsyncioTestCase):
                         result = parse_qs(urlsplit(page.url).query)
                         self.assertEqual(result["iss"], [site+MCP])
                         self.assertEqual(result["state"], ["test"])
+                        self.assertEqual(len(callbacks), 1)
+                        self.assertEqual(callbacks[0]["code"], result["code"][0])
                         async with ClientSession(connector=TCPConnector(ssl=False)) as session:
                             exchange = await session.post(site+MCP+"/token", data=dict(
                                 grant_type="authorization_code", client_id=cid, redirect_uri=uri,
