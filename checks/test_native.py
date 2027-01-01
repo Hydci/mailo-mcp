@@ -1,7 +1,8 @@
 import asyncio
+import html
+import re
 import sys
 import types
-import re
 import unittest
 from pathlib import Path
 from urllib.parse import urlsplit, parse_qs
@@ -119,7 +120,7 @@ class NativeTests(unittest.IsolatedAsyncioTestCase):
                 body = await res.text()
                 self.assertIn("Connexion autorisée", body)
                 self.assertIn("Vous pouvez fermer", body)
-                target = re.search(r'href="([^"]+)"', body).group(1)
+                target = html.unescape(re.search(r'href="([^"]+)"', body).group(1))
                 self.assertTrue(target.startswith(MISTRAL_URI+"?"))
                 args = parse_qs(urlsplit(target).query)
                 self.assertEqual(args["state"], ["mistral-test"])
