@@ -84,19 +84,33 @@ class BrowserOAuthTest(unittest.IsolatedAsyncioTestCase):
                         await page.goto(target)
                         await page.locator('input[name="pin"]').fill(service.pairing())
                         await page.get_by_role("button", name="Autoriser "+provider).click()
-                        await page.wait_for_url(re.compile(re.escape(uri) + r"\?"),
-                                                wait_until="domcontentloaded", timeout=10000)
                         self.assertEqual(origins, [site])
-                        self.assertTrue(page.url.startswith(uri+"?"))
-                        result = parse_qs(urlsplit(page.url).query)
-                        self.assertEqual(result["iss"], [site+MCP])
-                        self.assertEqual(result["state"], ["test"])
-                        self.assertEqual(len(callbacks), 1)
-                        self.assertEqual(callbacks[0]["code"], result["code"][0])
+                        if uri == MISTRAL_URI:
+                            # The pairing confirms on a readable page and
+                            # delivers the code from that page itself.
+                            await page.get_by_text("Vous pouvez fermer").wait_for(timeout=10000)
+                            for _ in range(200):
+                                if callbacks:
+                                    break
+                                await asyncio.sleep(0.05)
+                            self.assertEqual(len(callbacks), 1)
+                            self.assertEqual(callbacks[0]["iss"], site+MCP)
+                            self.assertEqual(callbacks[0]["state"], "test")
+                            code = callbacks[0]["code"]
+                        else:
+                            await page.wait_for_url(re.compile(re.escape(uri) + r"\?"),
+                                                    wait_until="domcontentloaded", timeout=10000)
+                            self.assertTrue(page.url.startswith(uri+"?"))
+                            result = parse_qs(urlsplit(page.url).query)
+                            self.assertEqual(result["iss"], [site+MCP])
+                            self.assertEqual(result["state"], ["test"])
+                            self.assertEqual(len(callbacks), 1)
+                            self.assertEqual(callbacks[0]["code"], result["code"][0])
+                            code = result["code"][0]
                         async with ClientSession(connector=TCPConnector(ssl=False)) as session:
                             exchange = await session.post(site+MCP+"/token", data=dict(
                                 grant_type="authorization_code", client_id=cid, redirect_uri=uri,
-                                code=result["code"][0], code_verifier="a"*50))
+                                code=code, code_verifier="a"*50))
                             self.assertEqual(exchange.status, 200)
                             self.assertEqual((await exchange.json())["token_type"], "Bearer")
                     finally:
