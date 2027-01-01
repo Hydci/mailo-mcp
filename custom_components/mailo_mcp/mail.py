@@ -12,6 +12,7 @@ from functools import wraps
 from threading import BoundedSemaphore
 
 from functools import lru_cache
+from html import unescape
 
 HOST = "mail.mailo.com"
 @lru_cache(maxsize=1)
@@ -33,6 +34,19 @@ def quoted(s):
         raise ValueError()
     return '"' + s.replace('\\', '\\\\').replace('"', '\\"') + '"'
 
+
+BLOCK_TAGS = re.compile(r"(?i)</?\s*(?:p|div|tr|h[1-6])[^>]*>|<br[^>]*>|</li>")
+LIST_OPEN = re.compile(r"(?i)<li[^>]*>")
+ANY_TAG = re.compile(r"(?s)<[^>]*>")
+EXTRA_BLANKS = re.compile(r"\n{3,}")
+
+def plain_from_html(source):
+    """Build a readable plain-text fallback for an HTML body, no external code."""
+    text = BLOCK_TAGS.sub("\n", source)
+    text = LIST_OPEN.sub("• ", text)
+    text = ANY_TAG.sub("", text)
+    text = unescape(text)
+    return EXTRA_BLANKS.sub("\n\n", text).strip()
 
 class MailSafetyError(ValueError):
     """An operation cannot safely proceed."""
@@ -209,8 +223,9 @@ def register(cfg):
                     "attachments": [a.get_filename() for a in msg.iter_attachments()]}
 
     @tool(True)
-    def mail_send(to: str, subject: str, body: str, reply_uid: int = 0, folder: str = "INBOX") -> dict:
-        """Envoyer du texte à un seul destinataire après confirmation explicite du destinataire et du contenu. Pour répondre, préciser l’UID et le dossier."""
+    def mail_send(to: str, subject: str, body: str, html: bool = False,
+                  reply_uid: int = 0, folder: str = "INBOX") -> dict:
+        """Envoyer du texte à un seul destinataire après confirmation explicite du destinataire et du contenu. Pour répondre, préciser l’UID et le dossier. html=true : body est du HTML, envoyé en multipart/alternative avec une version texte lisible générée automatiquement."""
         if not body.strip() or len(body) > 100000 or len(subject) > 500:
             raise ValueError()
         msg = EmailMessage()
@@ -221,9 +236,13 @@ def register(cfg):
                 orig = fetch(c, reply_uid)
                 if orig.get("Message-ID"):
                     msg["In-Reply-To"] = msg["References"] = str(orig["Message-ID"])
-        msg.set_content(body)
+        if html:
+            msg.set_content(plain_from_html(body))
+            msg.add_alternative(body, subtype="html")
+        else:
+            msg.set_content(body)
         send(cfg, msg)
-        result = {"accepted_by_smtp": True, "message_id": str(msg["Message-ID"])}
+        result = {"accepted_by_smtp": True, "message_id": str(msg["Message-ID"]), "html": html}
         try:
             folder = save_sent(cfg, msg)
         except Exception:

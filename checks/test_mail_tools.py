@@ -46,6 +46,53 @@ class MailToolsTests(unittest.TestCase):
         self.assertEqual(copy["Subject"], "Test")
         self.assertEqual(copy.get_content().strip(), "Bonjour")
 
+    def test_send_plain_by_default(self):
+        with patch.object(mail, "inbox", self.inbox), patch.object(mail, "send") as send:
+            result = self.tools["mail_send"]("recipient@example.org", "Test", "Bonjour")
+        self.assertFalse(result["html"])
+        sent = send.call_args.args[1]
+        self.assertEqual(sent.get_content_type(), "text/plain")
+        self.assertEqual(sent.get_content().strip(), "Bonjour")
+
+    def test_send_html_builds_multipart_alternative(self):
+        body = "<p><b>Bonjour</b></p><ul><li>Un</li><li>Deux</li></ul>"
+        with patch.object(mail, "inbox", self.inbox), patch.object(mail, "send") as send:
+            result = self.tools["mail_send"]("recipient@example.org", "Test", body, html=True)
+        self.assertTrue(result["accepted_by_smtp"])
+        self.assertTrue(result["html"])
+        sent = send.call_args.args[1]
+        self.assertTrue(sent.is_multipart())
+        self.assertEqual(sent.get_content_type(), "multipart/alternative")
+        html_part = sent.get_body(preferencelist=("html",))
+        plain_part = sent.get_body(preferencelist=("plain",))
+        self.assertEqual(html_part.get_content().strip(), body)
+        plain = plain_part.get_content()
+        self.assertIn("Bonjour", plain)
+        self.assertIn("• Un", plain)
+        self.assertIn("• Deux", plain)
+
+    def test_html_sent_copy_keeps_both_parts(self):
+        with patch.object(mail, "inbox", self.inbox), patch.object(mail, "send"):
+            result = self.tools["mail_send"]("recipient@example.org", "Test",
+                                             "<p>Bonjour</p>", html=True)
+        folder, flags, date, data = self.conn.append.call_args.args
+        copy = BytesParser(policy=policy.default).parsebytes(data)
+        self.assertEqual(copy.get_content_type(), "multipart/alternative")
+        self.assertIsNotNone(copy.get_body(preferencelist=("html",)))
+        self.assertIsNotNone(copy.get_body(preferencelist=("plain",)))
+        self.assertEqual(copy["Message-ID"], result["message_id"])
+
+    def test_plain_from_html_is_readable(self):
+        text = mail.plain_from_html("<p>A</p><p>B<br/>C</p><p>Foie &amp; gras</p>")
+        self.assertEqual(text, "A\n\nB\nC\n\nFoie & gras")
+        self.assertEqual(mail.plain_from_html(""), "")
+
+    def test_html_is_optional_in_schema(self):
+        fn, hints = mail.register(self.cfg)["mail_send"]
+        schema = rpc.describe("mail_send", fn, hints)["inputSchema"]
+        self.assertNotIn("html", schema["required"])
+        self.assertEqual(schema["properties"]["html"]["type"], "boolean")
+
     def test_sent_folder_fallback_and_no_duplicate(self):
         self.conn.list.return_value = ("OK", [b'(\\HasNoChildren) "/" "sent"'])
         self.conn.uid.return_value = ("OK", [b"42"])
