@@ -1,4 +1,6 @@
 import asyncio
+import html
+import re
 import sys
 import types
 import unittest
@@ -111,10 +113,16 @@ class NativeTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(denied.status, 403)
                 res = await c.post(MCP+"/confirm", headers={"Origin": SITE},
                                    data=dict(id=nonce, pin=pin), allow_redirects=False)
-                self.assertEqual(res.status, 303)
-                redirect = res.headers["Location"]
-                self.assertTrue(redirect.startswith(MISTRAL_URI+"?"))
-                args = parse_qs(urlsplit(redirect).query)
+                # The Mistral callback renders a blank page: the pairing must
+                # return a readable success page that delivers the code.
+                self.assertEqual(res.status, 200)
+                self.assertIn("text/html", res.headers["Content-Type"])
+                body = await res.text()
+                self.assertIn("Connexion autorisée", body)
+                self.assertIn("Vous pouvez fermer", body)
+                target = html.unescape(re.search(r'href="([^"]+)"', body).group(1))
+                self.assertTrue(target.startswith(MISTRAL_URI+"?"))
+                args = parse_qs(urlsplit(target).query)
                 self.assertEqual(args["state"], ["mistral-test"])
                 self.assertEqual(args["iss"], [SITE+MCP])
                 form = dict(grant_type="authorization_code", code=args["code"][0],

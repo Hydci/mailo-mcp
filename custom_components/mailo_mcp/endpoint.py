@@ -2,6 +2,7 @@
 import asyncio
 import base64
 import hashlib
+import html
 import json
 import logging
 import re
@@ -266,7 +267,23 @@ class Endpoint:
         args = dict(code=code, iss=self.url)
         if "state" in params:
             args["state"] = params["state"]
-        return web.Response(status=303, headers={"Location": params["redirect_uri"] + "?" + urlencode(args)})
+        target = params["redirect_uri"] + "?" + urlencode(args)
+        if params["redirect_uri"] == MISTRAL_CALLBACK:
+            # The Mistral callback renders a blank page in browsers. Confirm on
+            # a readable page, deliver the code from it, and never leave the
+            # user staring at an empty screen after a successful pairing.
+            return web.Response(content_type="text/html", text=f"""<!doctype html><html lang="fr" translate="no"><meta charset="utf-8">
+            <meta name="viewport" content="width=device-width,initial-scale=1"><title>Mailo MCP</title>
+            <main style="font:17px/1.6 system-ui;max-width:28em;margin:8vh auto;padding:1em">
+            <h1>✅ Connexion autorisée</h1>
+            <p>L’accès à la boîte Mailo a été accordé à Mistral Vibe. Vous pouvez fermer cette page.</p>
+            <p>Si votre assistant IA n’affiche pas la connexion dans les secondes qui suivent,
+            <a href="{html.escape(target, quote=True)}" rel="noopener">continuez via ce lien</a>.</p>
+            </main>
+            <script>fetch({json.dumps(target)}, {{mode: "no-cors", cache: "no-store"}}).catch(function(){{}});</script>
+            </html>""",
+            headers={"Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src https://callback.mistral.ai; frame-ancestors 'none'"})
+        return web.Response(status=303, headers={"Location": target})
 
     async def token(self, req, form):
         now = int(time.time())
